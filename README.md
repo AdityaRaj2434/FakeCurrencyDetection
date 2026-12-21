@@ -21,6 +21,10 @@ On the project's labelled dataset (68 images: 64 real, 4 fake), the
 trained model classifies **62 of 68 images correctly (91.2%)** —
 60/64 real notes and 2/4 fake notes.
 
+New here? Start with the **[FAQ](FAQ.md)** — plain-English answers to
+how a computer can tell real vs fake from a photo, how accurate this
+is, where it can be used, and how to try it yourself.
+
 ## What it is
 
 This is a solo project I built while learning image processing and
@@ -137,6 +141,7 @@ model/model.json        CNN architecture
 model/model_weights.h5  trained CNN weights
 samples/                sample note images to try
 assets/                 prediction visuals and design diagrams
+FAQ.md                  plain-English questions and answers
 decision.md             architecture decision records
 securityaudit.md        security audit notes
 CNNGB.txt               original environment reference
