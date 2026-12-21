@@ -165,3 +165,7 @@ denominations, or a mobile interface would all be great directions.
 Please credit **Aditya Raj** with a link back to
 [github.com/AdityaRaj2434/FakeCurrencyDetection](https://github.com/AdityaRaj2434/FakeCurrencyDetection).
 Questions or ideas? Open an issue on the repository — happy to help.
+
+---
+
+**Aditya Raj** · [Portfolio](https://adityaraj2434.github.io/aditya-portfolio/) · [GitHub](https://github.com/AdityaRaj2434)
