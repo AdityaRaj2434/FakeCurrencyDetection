@@ -1,5 +1,7 @@
 # Fake Currency Detection
 
+![Fake Currency Detection — Real or Fake from a photo](assets/fake-currency-cover.png)
+
 A convolutional neural network that classifies currency note images as
 **Real** or **Fake**, built with Python, OpenCV image preprocessing, and
 Keras. Upload a photo of a note and the model returns its verdict with a
