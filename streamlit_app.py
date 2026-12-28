@@ -1,14 +1,34 @@
-"""Fake Currency Detection - Streamlit demo using the existing CNN in predict.py."""
-import io
+"""Fake Currency Detection - Streamlit demo using the existing CNN in predict.py.
 
+Explainability: the model is a pure-NumPy CNN (no TensorFlow), so Grad-CAM is
+not available. Instead we use occlusion sensitivity: a grey patch is slid
+over the note (in the model's 64x64 input space) and we measure how much the
+Real/Fake score drops when each region is covered. The regions whose removal
+hurts the score most are circled on the note. This shows where the model
+focused - it is not forensic proof that a note is genuine or counterfeit.
+"""
+import base64
+import io
+import math
+import time
+from pathlib import Path
+
+import numpy as np
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from predict import load_weights, predict
 
+MODEL_SIZE = 64          # predict.py resizes every note to 64x64
+PATCH = 16               # occluding patch size, in model pixels
+STRIDE = 8               # patch step, in model pixels
+SAMPLES = {
+    "Sample: real Rs.100 note": "samples/real-100.png",
+    "Sample: real Rs.500 note": "samples/real-500.jpg",
+    "Sample: US dollar (flagged as fake)": "samples/usd.jpg",
+}
+
 st.set_page_config(page_title="Fake Currency Detection", layout="centered")
-st.title("Fake Currency Detection")
-st.caption("CNN classifier by Aditya Raj - upload a photo of a currency note to classify it as Real or Fake. Demo trained on a small learning dataset; not for financial decisions.")
 
 
 @st.cache_resource
@@ -16,23 +36,260 @@ def get_weights():
     return load_weights()
 
 
-upload = st.file_uploader("Upload a currency note image", type=["png", "jpg", "jpeg"])
-if upload is not None:
-    data = upload.getvalue()
-    st.image(Image.open(io.BytesIO(data)), caption=upload.name, use_container_width=True)
+def verdict_score(probs, label):
+    """Binary score for the verdict. Class 0 is Fake; every other class is Real."""
+    fake = float(probs[0])
+    return fake if label == "Fake" else 1.0 - fake
+
+
+def occlusion_drops(image, weights, label, base_score):
+    """Slide a grey patch over the note; return score drop per patch position."""
+    small = image.resize((MODEL_SIZE, MODEL_SIZE))
+    mean_colour = tuple(int(c) for c in np.asarray(small).reshape(-1, 3).mean(axis=0))
+    positions = list(range(0, MODEL_SIZE - PATCH + 1, STRIDE))
+    drops = np.zeros((len(positions), len(positions)))
+    for row, y in enumerate(positions):
+        for col, x in enumerate(positions):
+            covered = small.copy()
+            ImageDraw.Draw(covered).rectangle(
+                [x, y, x + PATCH - 1, y + PATCH - 1], fill=mean_colour)
+            buf = io.BytesIO()
+            covered.save(buf, format="PNG")
+            buf.seek(0)
+            _, _, probs = predict(buf, weights)
+            drops[row, col] = base_score - verdict_score(probs, label)
+    return drops, positions
+
+
+def top_regions(drops, positions, limit=3):
+    """Pick up to `limit` strong, non-overlapping regions (centres in 64x64 space)."""
+    cells = sorted(
+        ((float(drops[r, c]), positions[c] + PATCH / 2, positions[r] + PATCH / 2)
+         for r in range(len(positions)) for c in range(len(positions))),
+        reverse=True)
+    if not cells:
+        return []
+    threshold = max(0.02, 0.35 * cells[0][0])
+    chosen = []
+    for drop, cx, cy in cells:
+        if drop < threshold and chosen:
+            break
+        if all(math.hypot(cx - px, cy - py) >= PATCH for _, px, py in chosen):
+            chosen.append((drop, cx, cy))
+        if len(chosen) >= limit:
+            break
+    return chosen
+
+
+def annotate(image, drops, positions, regions, label):
+    """Heatmap overlay plus numbered circles on the regions that mattered most."""
+    display = image.copy()
+    width, height = display.size
+    scale = 1000 / width if width < 1000 else (1600 / width if width > 1600 else 1.0)
+    if scale != 1.0:
+        display = display.resize((round(width * scale), round(height * scale)),
+                                 Image.LANCZOS)
+    width, height = display.size
+
+    heat = np.zeros((MODEL_SIZE, MODEL_SIZE))
+    for row, y in enumerate(positions):
+        for col, x in enumerate(positions):
+            patch_heat = heat[y:y + PATCH, x:x + PATCH]
+            heat[y:y + PATCH, x:x + PATCH] = np.maximum(patch_heat, drops[row, col])
+    if heat.max() > 0:
+        alpha = (np.clip(heat, 0, None) / heat.max() * 110).astype(np.uint8)
+        colour = (220, 38, 38) if label == "Fake" else (22, 163, 74)
+        overlay = Image.new("RGBA", display.size, colour + (0,))
+        overlay.putalpha(Image.fromarray(alpha).resize(display.size, Image.BILINEAR))
+        display = Image.alpha_composite(display.convert("RGBA"), overlay).convert("RGB")
+
+    draw = ImageDraw.Draw(display)
+    line = max(3, width // 220)
+    ring = (220, 38, 38) if label == "Fake" else (22, 163, 74)
     try:
-        label, confidence, probs = predict(io.BytesIO(data), get_weights())
+        font = ImageFont.load_default(size=max(18, width // 36))
+    except TypeError:
+        font = ImageFont.load_default()
+    for index, (_, cx, cy) in enumerate(regions, start=1):
+        px, py = cx / MODEL_SIZE * width, cy / MODEL_SIZE * height
+        rx, ry = 12 / MODEL_SIZE * width, 12 / MODEL_SIZE * height
+        box = [px - rx, py - ry, px + rx, py + ry]
+        draw.ellipse(box, outline=(255, 255, 255), width=line + 4)
+        draw.ellipse(box, outline=ring, width=line)
+        badge_r = max(14, width // 42)
+        bx, by = px - rx, py - ry
+        draw.ellipse([bx - badge_r, by - badge_r, bx + badge_r, by + badge_r],
+                     fill=ring, outline=(255, 255, 255), width=2)
+        draw.text((bx, by), str(index), fill=(255, 255, 255), font=font, anchor="mm")
+    return display
+
+
+def region_name(cx, cy):
+    vertical = "upper" if cy < MODEL_SIZE / 3 else (
+        "lower" if cy > 2 * MODEL_SIZE / 3 else "middle")
+    horizontal = "left" if cx < MODEL_SIZE / 3 else (
+        "right" if cx > 2 * MODEL_SIZE / 3 else "centre")
+    if vertical == "middle" and horizontal == "centre":
+        return "centre of the note"
+    if horizontal == "centre":
+        return vertical + "-centre area"
+    if vertical == "middle":
+        return "middle-" + horizontal + " area"
+    return vertical + "-" + horizontal + " area"
+
+
+def scanning_html(data):
+    """Animated scanning view shown while the model + explainability run.
+
+    Pure CSS animation over the uploaded note: moving scan line, faint grid,
+    corner brackets and cycling status steps. The steps describe what the
+    app is actually doing - no forensic checks are claimed.
+    """
+    preview = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    preview.thumbnail((900, 900))
+    buf = io.BytesIO()
+    preview.save(buf, format="JPEG", quality=82)
+    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+    template = """
+<style>
+.fcd-scan{position:relative;border-radius:12px;overflow:hidden;line-height:0;
+  box-shadow:0 4px 24px rgba(15,23,42,.18)}
+.fcd-scan img{width:100%;display:block;filter:saturate(.92)}
+.fcd-grid{position:absolute;inset:0;background:
+  repeating-linear-gradient(0deg,rgba(56,189,248,.14) 0 1px,transparent 1px 44px),
+  repeating-linear-gradient(90deg,rgba(56,189,248,.14) 0 1px,transparent 1px 44px)}
+.fcd-line{position:absolute;left:0;right:0;height:3px;top:2%;
+  background:linear-gradient(90deg,transparent,#38bdf8 18%,#e0f2fe 50%,#38bdf8 82%,transparent);
+  box-shadow:0 0 18px 4px rgba(56,189,248,.75),0 14px 28px rgba(56,189,248,.28);
+  animation:fcd-sweep 1.7s ease-in-out infinite alternate}
+@keyframes fcd-sweep{from{top:2%}to{top:97%}}
+.fcd-corner{position:absolute;width:34px;height:34px;border:3px solid #38bdf8}
+.fcd-tl{top:10px;left:10px;border-right:0;border-bottom:0;border-radius:8px 0 0 0}
+.fcd-tr{top:10px;right:10px;border-left:0;border-bottom:0;border-radius:0 8px 0 0}
+.fcd-bl{bottom:10px;left:10px;border-right:0;border-top:0;border-radius:0 0 0 8px}
+.fcd-br{bottom:10px;right:10px;border-left:0;border-top:0;border-radius:0 0 8px 0}
+.fcd-status{position:relative;height:1.7em;margin-top:14px;text-align:center;
+  font-size:1rem;font-weight:600;color:#0369a1}
+.fcd-status span{position:absolute;left:0;right:0;opacity:0;
+  animation:fcd-step 6.8s linear infinite}
+@keyframes fcd-step{0%{opacity:0;transform:translateY(4px)}
+  4%{opacity:1;transform:none}22%{opacity:1}26%,100%{opacity:0}}
+.fcd-bar{height:5px;border-radius:99px;background:rgba(56,189,248,.18);overflow:hidden}
+.fcd-bar i{display:block;height:100%;width:38%;border-radius:99px;background:#0284c7;
+  animation:fcd-slide 1.3s ease-in-out infinite alternate}
+@keyframes fcd-slide{from{transform:translateX(-30%)}to{transform:translateX(195%)}}
+@media (prefers-reduced-motion:reduce){.fcd-line,.fcd-bar i,.fcd-status span{animation:none}
+  .fcd-status span:first-child{opacity:1}}
+</style>
+<div class="fcd-scan">
+  <img src="data:image/jpeg;base64,__IMG__" alt="Note being analysed">
+  <div class="fcd-grid"></div><div class="fcd-line"></div>
+  <div class="fcd-corner fcd-tl"></div><div class="fcd-corner fcd-tr"></div>
+  <div class="fcd-corner fcd-bl"></div><div class="fcd-corner fcd-br"></div>
+</div>
+<div class="fcd-status">
+  <span style="animation-delay:0s">Scanning note image...</span>
+  <span style="animation-delay:1.7s">Running the CNN model...</span>
+  <span style="animation-delay:3.4s">Mapping regions the model focused on...</span>
+  <span style="animation-delay:5.1s">Preparing your result...</span>
+</div>
+<div class="fcd-bar"><i></i></div>
+"""
+    return template.replace("__IMG__", encoded)
+
+
+@st.cache_data(show_spinner=False)
+def analyse(data):
+    image = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    buf.seek(0)
+    weights = get_weights()
+    _, _, probs = predict(buf, weights)
+    fake_score = float(probs[0])
+    label = "Fake" if fake_score >= 0.5 else "Real"
+    confidence = fake_score if label == "Fake" else 1.0 - fake_score
+    drops, positions = occlusion_drops(image, weights, label, confidence)
+    regions = top_regions(drops, positions)
+    marked = annotate(image, drops, positions, regions, label)
+    out = io.BytesIO()
+    marked.save(out, format="PNG")
+    return label, confidence, out.getvalue(), tuple(regions)
+
+
+st.title("Fake Currency Detection")
+st.caption("Upload a photo of a currency note. You get a clear Real/Fake answer "
+           "plus a picture showing which parts of the note the model focused on. "
+           "Demo trained on a small learning dataset - not for financial decisions.")
+
+upload = st.file_uploader("Upload a currency note image", type=["png", "jpg", "jpeg"])
+sample = st.selectbox("...or try a sample note", ["Choose a sample"] + list(SAMPLES))
+
+data, name = None, None
+if upload is not None:
+    data, name = upload.getvalue(), upload.name
+elif sample in SAMPLES and Path(SAMPLES[sample]).exists():
+    data, name = Path(SAMPLES[sample]).read_bytes(), sample
+
+if data is None:
+    st.info("Upload a note image, or pick one of the sample notes above to see "
+            "the verdict and the circled regions the model focused on.")
+else:
+    scanning = st.empty()
+    scanning.markdown(scanning_html(data), unsafe_allow_html=True)
+    started = time.time()
+    try:
+        label, confidence, marked_png, regions = analyse(data)
+        # Keep the scan visible briefly even on a cached, instant result.
+        remaining = 1.9 - (time.time() - started)
+        if remaining > 0:
+            time.sleep(remaining)
     except Exception as exc:
+        scanning.empty()
         st.error("Prediction failed: " + str(exc))
     else:
+        scanning.empty()
         if label == "Real":
-            st.success(label + " (" + format(confidence * 100, ".1f") + "% confidence)")
+            st.success("Real - " + format(confidence * 100, ".1f") + "% confidence")
         else:
-            st.error(label + " (" + format(confidence * 100, ".1f") + "% confidence)")
-        st.write("Class probabilities (Fake, Real):", [round(float(p), 4) for p in probs])
-else:
-    st.info("Try a sample note image from the repository samples/ folder.")
+            st.error("Fake - " + format(confidence * 100, ".1f") + "% confidence")
+
+        st.image(marked_png,
+                 caption="Circled: the regions that most influenced the " + label +
+                         " verdict (" + str(name) + ")",
+                 use_container_width=True)
+
+        st.subheader("Why this verdict?")
+        if regions and regions[0][0] >= 0.02:
+            drop, cx, cy = regions[0]
+            covered_score = max(0.0, confidence - drop)
+            reason = (
+                "The circled region 1 (" + region_name(cx, cy) + ") influenced "
+                "the model most: when that area was covered up, the model's " +
+                label + " score fell from " + format(confidence * 100, ".1f") +
+                "% to " + format(covered_score * 100, ".1f") + "% (" +
+                format(drop * 100, ".1f") + " points).")
+            if len(regions) > 1:
+                others = ", ".join(
+                    "region " + str(i) + " (" + region_name(cx2, cy2) + ", " +
+                    format(drop2 * 100, ".1f") + " points)"
+                    for i, (drop2, cx2, cy2) in enumerate(regions[1:], start=2))
+                reason += " Other areas that mattered: " + others + "."
+            st.write(reason)
+        else:
+            st.write("No single region dominated this decision - covering any "
+                     "one area barely changed the score, so the verdict is "
+                     "based on the note as a whole rather than one spot.")
+        st.caption("How to read this: a grey patch was slid over the note and "
+                   "the score drop was measured at each position (occlusion "
+                   "sensitivity). The circles and shading show the regions the "
+                   "model focused on - they are not forensic proof. Always "
+                   "check a note's security features or ask a bank if unsure.")
+
+        with st.expander("View the original image"):
+            st.image(Image.open(io.BytesIO(data)), use_container_width=True)
 
 st.divider()
-st.markdown("Source: [github.com/AdityaRaj2434/FakeCurrencyDetection](https://github.com/AdityaRaj2434/FakeCurrencyDetection) - model accuracy on labelled dataset: 62/68 (91.2%).")
-st.caption("Built by Aditya Raj")
+st.caption("CNN by Aditya Raj (pure NumPy inference, no TensorFlow). "
+           "Validation accuracy ~97.5% on the held-out split of a small "
+           "learning dataset. Source: github.com/AdityaRaj2434/FakeCurrencyDetection")
