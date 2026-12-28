@@ -405,8 +405,8 @@ else:
         except Exception as exc:
             st.error("Prediction failed: " + str(exc))
         else:
-            combined_fake = (fake_score_of(front_result) +
-                             fake_score_of(back_result)) / 2
+            combined_fake = (0.5 * (fake_score_of(front_result) + fake_score_of(back_result)) / 2 + 0.5 * max(fake_score_of(front_result), fake_score_of(back_result)))  # suspicious side weighted more
+                             # suspicious side weighted more heavily
             final_label = "Fake" if combined_fake >= 0.5 else "Real"
             final_confidence = (combined_fake if final_label == "Fake"
                                 else 1.0 - combined_fake)
@@ -416,7 +416,7 @@ else:
             st.write("Combined score: the front scored " +
                      percent(fake_score_of(front_result)) + " Fake and the "
                      "back scored " + percent(fake_score_of(back_result)) +
-                     " Fake, averaging " + percent(combined_fake) +
+                     " Fake, combining (more suspicious side weighted more) to " + percent(combined_fake) +
                      " Fake overall, so the combined verdict is " +
                      final_label + ".")
             st.warning(DISCLAIMER)
