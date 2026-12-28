@@ -5,8 +5,10 @@ not available. Instead we use occlusion sensitivity: a grey patch is slid
 over the note (in the model's 64x64 input space) and we measure how much the
 Real/Fake score drops when each region is covered. The regions whose removal
 hurts the score most are circled on the note, and every circle gets a
-matching plain-language explanation below the image. This shows where the
-model focused - it is not forensic proof of genuine or counterfeit.
+matching plain-language explanation below the image. Blank margins are
+cropped first so circles land on the note, not the padding. Supports one
+side, or both sides (front + back) with a combined verdict. AI estimate -
+not forensic proof, not a substitute for bank/RBI verification.
 """
 import base64
 import io
@@ -28,6 +30,8 @@ SAMPLES = {
     "Sample: real Rs.500 note": "samples/real-500.jpg",
     "Sample: US dollar (flagged as fake)": "samples/usd.jpg",
 }
+DISCLAIMER = ("AI estimate, not a substitute for bank/RBI verification. "
+              "Always check a note's security features or ask a bank if unsure.")
 
 st.set_page_config(page_title="Fake Currency Detection", layout="centered")
 
@@ -35,6 +39,35 @@ st.set_page_config(page_title="Fake Currency Detection", layout="centered")
 @st.cache_resource
 def get_weights():
     return load_weights()
+
+
+def prepare_image(raw):
+    """Orient the photo and crop blank margins so analysis uses the note.
+
+    Without this, white padding around a note is fed to the model and
+    occlusion circles can land on the blank margin instead of the note.
+    The same prepared image is used for prediction, the heatmap, the
+    circles and the display, so coordinates always align.
+    """
+    image = ImageOps.exif_transpose(raw).convert("RGB")
+    arr = np.asarray(image).astype(np.int16)
+    border = np.concatenate([arr[0], arr[-1], arr[:, 0], arr[:, -1]])
+    background = np.median(border, axis=0)
+    mask = np.abs(arr - background).max(axis=2) > 22
+    if 0.03 < mask.mean() < 0.98:
+        rows = np.where(mask.any(axis=1))[0]
+        cols = np.where(mask.any(axis=0))[0]
+        pad_y = max(2, int(image.height * 0.015))
+        pad_x = max(2, int(image.width * 0.015))
+        box = (max(0, cols[0] - pad_x), max(0, rows[0] - pad_y),
+               min(image.width, cols[-1] + pad_x + 1),
+               min(image.height, rows[-1] + pad_y + 1))
+        if (box[2] - box[0]) * (box[3] - box[1]) < 0.97 * image.width * image.height:
+            image = image.crop(box)
+    if image.height > image.width * 1.1:
+        # Notes are landscape; turn portrait photos sideways to match.
+        image = image.rotate(-90, expand=True)
+    return image
 
 
 def verdict_score(probs, label):
@@ -170,11 +203,11 @@ def region_feature(cx, cy):
 def scanning_html(data):
     """Animated scanning view shown while the model + explainability run.
 
-    Pure CSS animation over the uploaded note: moving scan line, grid,
+    Pure CSS animation over the cropped note: moving scan line, grid,
     corner brackets, an ANALYSING chip and cycling status steps. The steps
     describe what the app is actually doing - no forensic checks claimed.
     """
-    preview = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    preview = prepare_image(Image.open(io.BytesIO(data)))
     preview.thumbnail((900, 900))
     buf = io.BytesIO()
     preview.save(buf, format="JPEG", quality=82)
@@ -236,7 +269,7 @@ def scanning_html(data):
 
 @st.cache_data(show_spinner=False)
 def analyse(data):
-    image = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    image = prepare_image(Image.open(io.BytesIO(data)))
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     buf.seek(0)
@@ -258,84 +291,144 @@ def percent(value):
     return ">99.9%" if value >= 0.9995 else format(value * 100, ".1f") + "%"
 
 
-st.title("Fake Currency Detection")
-st.caption("Upload a photo of a currency note. You get a clear Real/Fake answer "
-           "plus a picture showing which parts of the note the model focused on. "
-           "Demo trained on a small learning dataset - not for financial decisions.")
+def points(value):
+    return format(value * 100, ".2f" if abs(value) < 0.001 else ".1f")
 
-upload = st.file_uploader("Upload a currency note image", type=["png", "jpg", "jpeg"])
-sample = st.selectbox("...or try a sample note", ["Choose a sample"] + list(SAMPLES))
 
-data, name = None, None
-if upload is not None:
-    data, name = upload.getvalue(), upload.name
-elif sample in SAMPLES and Path(SAMPLES[sample]).exists():
-    data, name = Path(SAMPLES[sample]).read_bytes(), sample
+def fake_score_of(result):
+    label, confidence = result[0], result[1]
+    return confidence if label == "Fake" else 1.0 - confidence
 
-if data is None:
-    st.info("Upload a note image, or pick one of the sample notes above to see "
-            "the verdict and the circled regions the model focused on.")
-else:
+
+def scan_and_analyse(data):
+    """Show the scanning animation for ~2.8s while the analysis runs."""
     scanning = st.empty()
     scanning.markdown(scanning_html(data), unsafe_allow_html=True)
     time.sleep(0.15)  # let the scanning view reach the browser first
     started = time.time()
     try:
-        label, confidence, marked_png, regions, total_drop = analyse(data)
-        # Keep the scan clearly visible (~2.8s) even on a cached result.
+        result = analyse(data)
         remaining = 2.8 - (time.time() - started)
         if remaining > 0:
             time.sleep(remaining)
-    except Exception as exc:
+    finally:
         scanning.empty()
-        st.error("Prediction failed: " + str(exc))
-    else:
-        scanning.empty()
-        banner = st.success if label == "Real" else st.error
-        banner(label + " - " + percent(confidence) + " confidence")
+    return result
 
-        st.image(marked_png,
-                 caption="Numbered circles: the regions that most influenced "
-                         "the " + label + " verdict (" + str(name) + ")",
-                 use_container_width=True)
 
-        st.subheader("Why this verdict? What each circle means")
-        if regions and regions[0][0] > 0:
-            direction = ("looked suspicious to the model" if label == "Fake"
-                         else "looked genuine to the model")
-            for index, (drop, cx, cy) in enumerate(regions, start=1):
-                share = (drop / total_drop * 100) if total_drop > 0 else 0.0
-                covered_score = max(0.0, confidence - drop)
-                st.markdown(
-                    "**Circle " + str(index) + " - " + region_name(cx, cy) +
-                    "** (covers " + region_feature(cx, cy) + "): the print "
-                    "pattern here " + direction + ". When this region was "
-                    "hidden from the model, its " + label + " score fell "
-                    "from " + percent(confidence) + " to " +
-                    percent(covered_score) + " (-" +
-                    format(drop * 100, ".1f") + " points, about " +
-                    format(share, ".0f") + "% of the total measured "
-                    "influence), so this area is part of why the verdict "
-                    "is " + label + ".")
-            if regions[0][0] < 0.02:
-                st.write("Each circled effect is small, so this verdict is "
-                         "based on the note as a whole rather than one spot.")
-        else:
-            st.write("No single region dominated this decision - covering any "
-                     "one area barely changed the score, so the verdict is "
+def show_side(title, name, result):
+    """Circled image plus a matching explanation for every circle."""
+    label, confidence, marked_png, regions, total_drop = result
+    st.subheader(title + ": " + label + " - " + percent(confidence) + " confidence")
+    st.image(marked_png,
+             caption="Numbered circles on the note: the regions that most "
+                     "influenced the " + label + " verdict (" + str(name) + ")",
+             use_container_width=True)
+    st.markdown("**Why this verdict? What each circle means**")
+    if regions and regions[0][0] > 0:
+        direction = ("looked suspicious to the model" if label == "Fake"
+                     else "looked genuine to the model")
+        for index, (drop, cx, cy) in enumerate(regions, start=1):
+            share = (drop / total_drop * 100) if total_drop > 0 else 0.0
+            covered_score = max(0.0, confidence - drop)
+            st.markdown(
+                "**Circle " + str(index) + " - " + region_name(cx, cy) +
+                "** (covers " + region_feature(cx, cy) + "): the print "
+                "pattern here " + direction + ". When this region was "
+                "hidden from the model, its " + label + " score fell "
+                "from " + percent(confidence) + " to " +
+                percent(covered_score) + " (-" + points(drop) +
+                " points, about " + format(share, ".0f") + "% of the "
+                "total measured influence), so this area is part of why "
+                "the verdict is " + label + ".")
+        if regions[0][0] < 0.02:
+            st.write("Each circled effect is small, so this verdict is "
                      "based on the note as a whole rather than one spot.")
-        st.caption("How to read this: a grey patch was slid over the note and "
-                   "the score drop was measured at each position (occlusion "
-                   "sensitivity). The circles and shading show the regions the "
-                   "model focused on - they are not forensic proof, and the "
-                   "model does not check watermarks or security threads "
-                   "directly. Always check a note's security features or ask "
-                   "a bank if unsure.")
+    else:
+        st.write("No single region dominated this decision - covering any "
+                 "one area barely changed the score, so the verdict is "
+                 "based on the note as a whole rather than one spot.")
 
-        with st.expander("View the original image"):
-            st.image(Image.open(io.BytesIO(data)), use_container_width=True)
+
+def pick_image(key, label):
+    upload = st.file_uploader(label + " image", type=["png", "jpg", "jpeg"],
+                              key=key + "_upload")
+    sample = st.selectbox("...or try a sample for " + label.lower(),
+                          ["Choose a sample"] + list(SAMPLES),
+                          key=key + "_sample")
+    if upload is not None:
+        return upload.getvalue(), upload.name
+    if sample in SAMPLES and Path(SAMPLES[sample]).exists():
+        return Path(SAMPLES[sample]).read_bytes(), sample
+    return None, None
+
+
+st.title("Fake Currency Detection")
+st.caption("Upload a photo of a currency note. You get a clear Real/Fake answer "
+           "plus a picture showing which parts of the note the model focused on. "
+           "Blank margins are auto-cropped and portrait photos are rotated to "
+           "landscape; for best results keep the note upright and filling the "
+           "frame. Demo trained on a small learning dataset.")
+
+mode = st.radio("How do you want to check the note?",
+                ["Check one side", "Check both sides (front + back)"],
+                horizontal=True)
+
+if mode == "Check one side":
+    data, name = pick_image("single", "Upload a currency note")
+    if data is None:
+        st.info("Upload a note image, or pick a sample note above. "
+                "Checking one side is a partial check - for a fuller "
+                "check, use both-sides mode.")
+    else:
+        try:
+            result = scan_and_analyse(data)
+        except Exception as exc:
+            st.error("Prediction failed: " + str(exc))
+        else:
+            banner = st.success if result[0] == "Real" else st.error
+            banner(result[0] + " - " + percent(result[1]) + " confidence")
+            st.info("One side only: this is a partial check. Checking both "
+                    "the front and back gives a fuller picture.")
+            show_side("Result", name, result)
+            st.warning(DISCLAIMER)
+else:
+    front_data, front_name = pick_image("front", "Front of the note")
+    back_data, back_name = pick_image("back", "Back of the note")
+    if front_data is None or back_data is None:
+        st.info("Add both the front and back of the note (upload or pick "
+                "a sample for each side) to get a combined verdict.")
+    else:
+        try:
+            front_result = scan_and_analyse(front_data)
+            back_result = scan_and_analyse(back_data)
+        except Exception as exc:
+            st.error("Prediction failed: " + str(exc))
+        else:
+            combined_fake = (fake_score_of(front_result) +
+                             fake_score_of(back_result)) / 2
+            final_label = "Fake" if combined_fake >= 0.5 else "Real"
+            final_confidence = (combined_fake if final_label == "Fake"
+                                else 1.0 - combined_fake)
+            banner = st.success if final_label == "Real" else st.error
+            banner("Final verdict (both sides): " + final_label + " - " +
+                   percent(final_confidence) + " confidence")
+            st.write("Combined score: the front scored " +
+                     percent(fake_score_of(front_result)) + " Fake and the "
+                     "back scored " + percent(fake_score_of(back_result)) +
+                     " Fake, averaging " + percent(combined_fake) +
+                     " Fake overall, so the combined verdict is " +
+                     final_label + ".")
+            st.warning(DISCLAIMER)
+            show_side("Front", front_name, front_result)
+            show_side("Back", back_name, back_result)
 
 st.divider()
+st.caption("How to read the circles: a grey patch was slid over the cropped "
+           "note and the score drop was measured at each position (occlusion "
+           "sensitivity). The circles and shading show the regions the model "
+           "focused on - they are not forensic proof, and the model does "
+           "not check watermarks or security threads directly.")
 st.caption("CNN by Aditya Raj (pure NumPy inference, no TensorFlow). "
            "Validation accuracy ~97.5% on the held-out split of a small "
            "learning dataset. Source: github.com/AdityaRaj2434/FakeCurrencyDetection")
