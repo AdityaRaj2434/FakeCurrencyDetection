@@ -4,8 +4,9 @@ Explainability: the model is a pure-NumPy CNN (no TensorFlow), so Grad-CAM is
 not available. Instead we use occlusion sensitivity: a grey patch is slid
 over the note (in the model's 64x64 input space) and we measure how much the
 Real/Fake score drops when each region is covered. The regions whose removal
-hurts the score most are circled on the note. This shows where the model
-focused - it is not forensic proof that a note is genuine or counterfeit.
+hurts the score most are circled on the note, and every circle gets a
+matching plain-language explanation below the image. This shows where the
+model focused - it is not forensic proof of genuine or counterfeit.
 """
 import base64
 import io
@@ -69,7 +70,7 @@ def top_regions(drops, positions, limit=3):
         reverse=True)
     if not cells:
         return []
-    threshold = max(0.02, 0.35 * cells[0][0])
+    threshold = max(0.005, 0.35 * cells[0][0])
     chosen = []
     for drop, cx, cy in cells:
         if drop < threshold and chosen:
@@ -97,7 +98,9 @@ def annotate(image, drops, positions, regions, label):
             patch_heat = heat[y:y + PATCH, x:x + PATCH]
             heat[y:y + PATCH, x:x + PATCH] = np.maximum(patch_heat, drops[row, col])
     if heat.max() > 0:
-        alpha = (np.clip(heat, 0, None) / heat.max() * 110).astype(np.uint8)
+        # Alpha scales with the actual score drop (35+ points = strongest),
+        # so a tiny effect never looks like a dramatic hot spot.
+        alpha = (np.clip(heat, 0, 0.35) / 0.35 * 95).astype(np.uint8)
         colour = (220, 38, 38) if label == "Fake" else (22, 163, 74)
         overlay = Image.new("RGBA", display.size, colour + (0,))
         overlay.putalpha(Image.fromarray(alpha).resize(display.size, Image.BILINEAR))
@@ -112,12 +115,12 @@ def annotate(image, drops, positions, regions, label):
         font = ImageFont.load_default()
     for index, (_, cx, cy) in enumerate(regions, start=1):
         px, py = cx / MODEL_SIZE * width, cy / MODEL_SIZE * height
-        rx, ry = 12 / MODEL_SIZE * width, 12 / MODEL_SIZE * height
-        box = [px - rx, py - ry, px + rx, py + ry]
+        radius = 0.085 * width
+        box = [px - radius, py - radius, px + radius, py + radius]
         draw.ellipse(box, outline=(255, 255, 255), width=line + 4)
         draw.ellipse(box, outline=ring, width=line)
-        badge_r = max(14, width // 42)
-        bx, by = px - rx, py - ry
+        badge_r = max(15, width // 40)
+        bx, by = px - radius, py - radius
         draw.ellipse([bx - badge_r, by - badge_r, bx + badge_r, by + badge_r],
                      fill=ring, outline=(255, 255, 255), width=2)
         draw.text((bx, by), str(index), fill=(255, 255, 255), font=font, anchor="mm")
@@ -138,12 +141,38 @@ def region_name(cx, cy):
     return vertical + "-" + horizontal + " area"
 
 
+def region_feature(cx, cy):
+    """What usually sits in this part of a note (position-based, hedged).
+
+    The model cannot identify security features, so this only names the
+    kind of printed area the circle covers on a typical note layout; it
+    never claims the model checked a watermark or security thread.
+    """
+    x, y = cx / MODEL_SIZE, cy / MODEL_SIZE
+    if x < 0.24 and y < 0.36:
+        return "the upper-left print and denomination area"
+    if x < 0.26:
+        return ("the left-side print area (where watermark and security "
+                "print sit on many Indian notes)")
+    if x > 0.76 and y < 0.36:
+        return "the upper-right denomination numeral area"
+    if x > 0.76:
+        return "the right-side denomination and print area"
+    if 0.36 < x < 0.68 and y > 0.28:
+        return "the central portrait and print-pattern area"
+    if y < 0.28:
+        return "the top border and denomination print area"
+    if y > 0.74:
+        return "the lower print and serial-number area"
+    return "the print pattern and texture in this region"
+
+
 def scanning_html(data):
     """Animated scanning view shown while the model + explainability run.
 
-    Pure CSS animation over the uploaded note: moving scan line, faint grid,
-    corner brackets and cycling status steps. The steps describe what the
-    app is actually doing - no forensic checks are claimed.
+    Pure CSS animation over the uploaded note: moving scan line, grid,
+    corner brackets, an ANALYSING chip and cycling status steps. The steps
+    describe what the app is actually doing - no forensic checks claimed.
     """
     preview = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
     preview.thumbnail((900, 900))
@@ -153,37 +182,44 @@ def scanning_html(data):
     template = """
 <style>
 .fcd-scan{position:relative;border-radius:12px;overflow:hidden;line-height:0;
-  box-shadow:0 4px 24px rgba(15,23,42,.18)}
-.fcd-scan img{width:100%;display:block;filter:saturate(.92)}
+  box-shadow:0 4px 24px rgba(15,23,42,.25)}
+.fcd-scan img{width:100%;display:block;filter:saturate(.9) brightness(.94)}
 .fcd-grid{position:absolute;inset:0;background:
-  repeating-linear-gradient(0deg,rgba(56,189,248,.14) 0 1px,transparent 1px 44px),
-  repeating-linear-gradient(90deg,rgba(56,189,248,.14) 0 1px,transparent 1px 44px)}
-.fcd-line{position:absolute;left:0;right:0;height:3px;top:2%;
-  background:linear-gradient(90deg,transparent,#38bdf8 18%,#e0f2fe 50%,#38bdf8 82%,transparent);
-  box-shadow:0 0 18px 4px rgba(56,189,248,.75),0 14px 28px rgba(56,189,248,.28);
-  animation:fcd-sweep 1.7s ease-in-out infinite alternate}
+  repeating-linear-gradient(0deg,rgba(56,189,248,.22) 0 1px,transparent 1px 40px),
+  repeating-linear-gradient(90deg,rgba(56,189,248,.22) 0 1px,transparent 1px 40px)}
+.fcd-line{position:absolute;left:0;right:0;height:4px;top:2%;z-index:3;
+  background:linear-gradient(90deg,transparent,#38bdf8 15%,#ffffff 50%,#38bdf8 85%,transparent);
+  box-shadow:0 0 22px 6px rgba(56,189,248,.9),0 16px 34px rgba(56,189,248,.4);
+  animation:fcd-sweep 1.4s ease-in-out infinite alternate}
 @keyframes fcd-sweep{from{top:2%}to{top:97%}}
-.fcd-corner{position:absolute;width:34px;height:34px;border:3px solid #38bdf8}
-.fcd-tl{top:10px;left:10px;border-right:0;border-bottom:0;border-radius:8px 0 0 0}
-.fcd-tr{top:10px;right:10px;border-left:0;border-bottom:0;border-radius:0 8px 0 0}
-.fcd-bl{bottom:10px;left:10px;border-right:0;border-top:0;border-radius:0 0 0 8px}
-.fcd-br{bottom:10px;right:10px;border-left:0;border-top:0;border-radius:0 0 8px 0}
-.fcd-status{position:relative;height:1.7em;margin-top:14px;text-align:center;
-  font-size:1rem;font-weight:600;color:#0369a1}
+.fcd-corner{position:absolute;width:42px;height:42px;border:4px solid #38bdf8;z-index:2;
+  filter:drop-shadow(0 0 6px rgba(56,189,248,.8))}
+.fcd-tl{top:10px;left:10px;border-right:0;border-bottom:0;border-radius:10px 0 0 0}
+.fcd-tr{top:10px;right:10px;border-left:0;border-bottom:0;border-radius:0 10px 0 0}
+.fcd-bl{bottom:10px;left:10px;border-right:0;border-top:0;border-radius:0 0 0 10px}
+.fcd-br{bottom:10px;right:10px;border-left:0;border-top:0;border-radius:0 0 10px 0}
+.fcd-chip{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:4;
+  background:rgba(2,32,54,.85);color:#7dd3fc;border:1px solid #38bdf8;
+  padding:6px 16px;border-radius:99px;font:700 13px/1.4 system-ui,sans-serif;
+  letter-spacing:2.5px;animation:fcd-pulse 1s ease-in-out infinite alternate}
+@keyframes fcd-pulse{from{opacity:.65}to{opacity:1}}
+.fcd-status{position:relative;height:1.8em;margin-top:16px;text-align:center;
+  font-size:1.08rem;font-weight:700;color:#38bdf8}
 .fcd-status span{position:absolute;left:0;right:0;opacity:0;
   animation:fcd-step 6.8s linear infinite}
 @keyframes fcd-step{0%{opacity:0;transform:translateY(4px)}
   4%{opacity:1;transform:none}22%{opacity:1}26%,100%{opacity:0}}
-.fcd-bar{height:5px;border-radius:99px;background:rgba(56,189,248,.18);overflow:hidden}
-.fcd-bar i{display:block;height:100%;width:38%;border-radius:99px;background:#0284c7;
-  animation:fcd-slide 1.3s ease-in-out infinite alternate}
+.fcd-bar{height:6px;border-radius:99px;background:rgba(56,189,248,.2);overflow:hidden}
+.fcd-bar i{display:block;height:100%;width:38%;border-radius:99px;background:#38bdf8;
+  animation:fcd-slide 1.1s ease-in-out infinite alternate}
 @keyframes fcd-slide{from{transform:translateX(-30%)}to{transform:translateX(195%)}}
-@media (prefers-reduced-motion:reduce){.fcd-line,.fcd-bar i,.fcd-status span{animation:none}
+@media (prefers-reduced-motion:reduce){.fcd-line,.fcd-bar i,.fcd-status span,.fcd-chip{animation:none}
   .fcd-status span:first-child{opacity:1}}
 </style>
 <div class="fcd-scan">
   <img src="data:image/jpeg;base64,__IMG__" alt="Note being analysed">
   <div class="fcd-grid"></div><div class="fcd-line"></div>
+  <div class="fcd-chip">ANALYSING</div>
   <div class="fcd-corner fcd-tl"></div><div class="fcd-corner fcd-tr"></div>
   <div class="fcd-corner fcd-bl"></div><div class="fcd-corner fcd-br"></div>
 </div>
@@ -211,10 +247,15 @@ def analyse(data):
     confidence = fake_score if label == "Fake" else 1.0 - fake_score
     drops, positions = occlusion_drops(image, weights, label, confidence)
     regions = top_regions(drops, positions)
+    total_drop = float(np.clip(drops, 0, None).sum())
     marked = annotate(image, drops, positions, regions, label)
     out = io.BytesIO()
     marked.save(out, format="PNG")
-    return label, confidence, out.getvalue(), tuple(regions)
+    return label, confidence, out.getvalue(), tuple(regions), total_drop
+
+
+def percent(value):
+    return ">99.9%" if value >= 0.9995 else format(value * 100, ".1f") + "%"
 
 
 st.title("Fake Currency Detection")
@@ -237,11 +278,12 @@ if data is None:
 else:
     scanning = st.empty()
     scanning.markdown(scanning_html(data), unsafe_allow_html=True)
+    time.sleep(0.15)  # let the scanning view reach the browser first
     started = time.time()
     try:
-        label, confidence, marked_png, regions = analyse(data)
-        # Keep the scan visible briefly even on a cached, instant result.
-        remaining = 1.9 - (time.time() - started)
+        label, confidence, marked_png, regions, total_drop = analyse(data)
+        # Keep the scan clearly visible (~2.8s) even on a cached result.
+        remaining = 2.8 - (time.time() - started)
         if remaining > 0:
             time.sleep(remaining)
     except Exception as exc:
@@ -249,33 +291,35 @@ else:
         st.error("Prediction failed: " + str(exc))
     else:
         scanning.empty()
-        if label == "Real":
-            st.success("Real - " + format(confidence * 100, ".1f") + "% confidence")
-        else:
-            st.error("Fake - " + format(confidence * 100, ".1f") + "% confidence")
+        banner = st.success if label == "Real" else st.error
+        banner(label + " - " + percent(confidence) + " confidence")
 
         st.image(marked_png,
-                 caption="Circled: the regions that most influenced the " + label +
-                         " verdict (" + str(name) + ")",
+                 caption="Numbered circles: the regions that most influenced "
+                         "the " + label + " verdict (" + str(name) + ")",
                  use_container_width=True)
 
-        st.subheader("Why this verdict?")
-        if regions and regions[0][0] >= 0.02:
-            drop, cx, cy = regions[0]
-            covered_score = max(0.0, confidence - drop)
-            reason = (
-                "The circled region 1 (" + region_name(cx, cy) + ") influenced "
-                "the model most: when that area was covered up, the model's " +
-                label + " score fell from " + format(confidence * 100, ".1f") +
-                "% to " + format(covered_score * 100, ".1f") + "% (" +
-                format(drop * 100, ".1f") + " points).")
-            if len(regions) > 1:
-                others = ", ".join(
-                    "region " + str(i) + " (" + region_name(cx2, cy2) + ", " +
-                    format(drop2 * 100, ".1f") + " points)"
-                    for i, (drop2, cx2, cy2) in enumerate(regions[1:], start=2))
-                reason += " Other areas that mattered: " + others + "."
-            st.write(reason)
+        st.subheader("Why this verdict? What each circle means")
+        if regions and regions[0][0] > 0:
+            direction = ("looked suspicious to the model" if label == "Fake"
+                         else "looked genuine to the model")
+            for index, (drop, cx, cy) in enumerate(regions, start=1):
+                share = (drop / total_drop * 100) if total_drop > 0 else 0.0
+                covered_score = max(0.0, confidence - drop)
+                st.markdown(
+                    "**Circle " + str(index) + " - " + region_name(cx, cy) +
+                    "** (covers " + region_feature(cx, cy) + "): the print "
+                    "pattern here " + direction + ". When this region was "
+                    "hidden from the model, its " + label + " score fell "
+                    "from " + percent(confidence) + " to " +
+                    percent(covered_score) + " (-" +
+                    format(drop * 100, ".1f") + " points, about " +
+                    format(share, ".0f") + "% of the total measured "
+                    "influence), so this area is part of why the verdict "
+                    "is " + label + ".")
+            if regions[0][0] < 0.02:
+                st.write("Each circled effect is small, so this verdict is "
+                         "based on the note as a whole rather than one spot.")
         else:
             st.write("No single region dominated this decision - covering any "
                      "one area barely changed the score, so the verdict is "
@@ -283,8 +327,10 @@ else:
         st.caption("How to read this: a grey patch was slid over the note and "
                    "the score drop was measured at each position (occlusion "
                    "sensitivity). The circles and shading show the regions the "
-                   "model focused on - they are not forensic proof. Always "
-                   "check a note's security features or ask a bank if unsure.")
+                   "model focused on - they are not forensic proof, and the "
+                   "model does not check watermarks or security threads "
+                   "directly. Always check a note's security features or ask "
+                   "a bank if unsure.")
 
         with st.expander("View the original image"):
             st.image(Image.open(io.BytesIO(data)), use_container_width=True)
