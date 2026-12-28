@@ -35,6 +35,45 @@ DISCLAIMER = ("AI estimate, not a substitute for bank/RBI verification. "
 
 st.set_page_config(page_title="Fake Currency Detection", layout="centered")
 
+# --- Minimal glassmorphism theme (presentation only; logic unchanged) ---
+GLASS_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+.stApp{color:#eef6f3;font-family:'Inter',system-ui,sans-serif;background:radial-gradient(900px 520px at 88% -12%,rgba(245,158,11,.20),transparent 60%),radial-gradient(820px 620px at -12% 18%,rgba(45,212,191,.22),transparent 55%),linear-gradient(160deg,#06231f 0%,#0a2e2a 48%,#101820 100%);background-attachment:fixed}
+[data-testid='stHeader']{background:transparent}
+[data-testid='stToolbar'],[data-testid='stDecoration'],footer,#MainMenu{display:none!important}
+.block-container{max-width:860px;padding:3.4rem 1.25rem 4rem}
+.fcd-hero,.stApp [data-testid='stRadio'],.stApp [data-testid='stFileUploader'],.stApp [data-testid='stSelectbox'],.stApp [data-testid='stAlert'],.stApp [data-testid='stImage']{background:rgba(255,255,255,.075);-webkit-backdrop-filter:blur(18px) saturate(145%);backdrop-filter:blur(18px) saturate(145%);border:1px solid rgba(255,255,255,.16);border-radius:22px;box-shadow:0 18px 45px rgba(2,18,16,.32),inset 0 1px 0 rgba(255,255,255,.14)}
+.fcd-hero{padding:2.3rem 2.4rem;margin-bottom:1.4rem}
+.fcd-eyebrow{display:inline-block;padding:.34rem .8rem;border-radius:999px;border:1px solid rgba(45,212,191,.45);background:rgba(45,212,191,.12);color:#99f6e4;font-size:.72rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.fcd-hero h1{margin:.9rem 0 .55rem;font-size:clamp(2.15rem,6vw,3.3rem);line-height:1.05;font-weight:800;letter-spacing:-.03em;color:#fff}
+.fcd-hero p{margin:0;max-width:34rem;color:rgba(238,246,243,.78);font-size:1.05rem;line-height:1.65}
+.fcd-hero .fcd-amber{color:#fbbf24}
+.stApp [data-testid='stRadio'],.stApp [data-testid='stFileUploader'],.stApp [data-testid='stSelectbox']{padding:1.15rem 1.3rem}
+.stApp [data-testid='stWidgetLabel'] p{color:#eef6f3;font-weight:600;font-size:.98rem}
+.stApp [data-testid='stRadio'] div[role='radiogroup']{gap:.65rem;flex-wrap:wrap}
+.stApp [data-testid='stRadio'] label{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:.55rem 1rem;cursor:pointer;transition:background .18s,border-color .18s}
+.stApp [data-testid='stRadio'] label:has(input:checked){background:rgba(45,212,191,.18);border-color:rgba(45,212,191,.6)}
+.stApp section[data-testid='stFileUploaderDropzone']{background:rgba(255,255,255,.04);border:1px dashed rgba(255,255,255,.3);border-radius:16px;padding:1rem}
+.stApp section[data-testid='stFileUploaderDropzone'] button{background:rgba(45,212,191,.16);border:1px solid rgba(45,212,191,.5);color:#eafffa;border-radius:999px;font-weight:600}
+.stApp section[data-testid='stFileUploaderDropzone'] button:hover{background:rgba(45,212,191,.28);color:#fff}
+.stApp [data-baseweb='select']>div{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:14px;min-height:3rem;color:#eef6f3}
+div[data-baseweb='popover'] ul{background:#0d2b27;color:#eef6f3}
+.stApp [data-testid='stAlert']{padding:0;overflow:hidden}
+.stApp [data-testid='stAlert']>div{background:rgba(255,255,255,.05);border:none;color:#eef6f3;padding:1rem 1.25rem}
+.stApp [data-testid='stAlert'] p{font-size:1rem;line-height:1.55}
+.stApp [data-testid='stImage']{padding:.65rem}
+.stApp [data-testid='stImage'] img{border-radius:15px}
+.stApp h2,.stApp h3{color:#fff;letter-spacing:-.02em}
+.stApp [data-testid='stMarkdownContainer'] p{line-height:1.7}
+.stApp [data-testid='stCaptionContainer'],.stApp [data-testid='stCaptionContainer'] p{color:rgba(238,246,243,.64);line-height:1.65}
+.stApp hr{border-color:rgba(255,255,255,.14)}
+.stApp :focus-visible{outline:2px solid rgba(45,212,191,.8);outline-offset:2px}
+@media(max-width:640px){.block-container{padding:1.7rem 1rem 3rem}.fcd-hero{padding:1.5rem 1.35rem}.stApp [data-testid='stRadio'],.stApp [data-testid='stFileUploader'],.stApp [data-testid='stSelectbox']{padding:.95rem 1rem}.stApp [data-testid='stRadio'] label{width:100%}}
+</style>
+"""
+st.markdown(GLASS_CSS, unsafe_allow_html=True)
+
 
 @st.cache_resource
 def get_weights():
@@ -218,32 +257,32 @@ def scanning_html(data):
   box-shadow:0 4px 24px rgba(15,23,42,.25)}
 .fcd-scan img{width:100%;display:block;filter:saturate(.9) brightness(.94)}
 .fcd-grid{position:absolute;inset:0;background:
-  repeating-linear-gradient(0deg,rgba(56,189,248,.22) 0 1px,transparent 1px 40px),
-  repeating-linear-gradient(90deg,rgba(56,189,248,.22) 0 1px,transparent 1px 40px)}
+  repeating-linear-gradient(0deg,rgba(45,212,191,.22) 0 1px,transparent 1px 40px),
+  repeating-linear-gradient(90deg,rgba(45,212,191,.22) 0 1px,transparent 1px 40px)}
 .fcd-line{position:absolute;left:0;right:0;height:4px;top:2%;z-index:3;
-  background:linear-gradient(90deg,transparent,#38bdf8 15%,#ffffff 50%,#38bdf8 85%,transparent);
-  box-shadow:0 0 22px 6px rgba(56,189,248,.9),0 16px 34px rgba(56,189,248,.4);
+  background:linear-gradient(90deg,transparent,#2dd4bf 15%,#ffffff 50%,#2dd4bf 85%,transparent);
+  box-shadow:0 0 22px 6px rgba(45,212,191,.9),0 16px 34px rgba(45,212,191,.4);
   animation:fcd-sweep 1.4s ease-in-out infinite alternate}
 @keyframes fcd-sweep{from{top:2%}to{top:97%}}
-.fcd-corner{position:absolute;width:42px;height:42px;border:4px solid #38bdf8;z-index:2;
-  filter:drop-shadow(0 0 6px rgba(56,189,248,.8))}
+.fcd-corner{position:absolute;width:42px;height:42px;border:4px solid #2dd4bf;z-index:2;
+  filter:drop-shadow(0 0 6px rgba(45,212,191,.8))}
 .fcd-tl{top:10px;left:10px;border-right:0;border-bottom:0;border-radius:10px 0 0 0}
 .fcd-tr{top:10px;right:10px;border-left:0;border-bottom:0;border-radius:0 10px 0 0}
 .fcd-bl{bottom:10px;left:10px;border-right:0;border-top:0;border-radius:0 0 0 10px}
 .fcd-br{bottom:10px;right:10px;border-left:0;border-top:0;border-radius:0 0 10px 0}
 .fcd-chip{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:4;
-  background:rgba(2,32,54,.85);color:#7dd3fc;border:1px solid #38bdf8;
+  background:rgba(2,32,54,.85);color:#99f6e4;border:1px solid #2dd4bf;
   padding:6px 16px;border-radius:99px;font:700 13px/1.4 system-ui,sans-serif;
   letter-spacing:2.5px;animation:fcd-pulse 1s ease-in-out infinite alternate}
 @keyframes fcd-pulse{from{opacity:.65}to{opacity:1}}
 .fcd-status{position:relative;height:1.8em;margin-top:16px;text-align:center;
-  font-size:1.08rem;font-weight:700;color:#38bdf8}
+  font-size:1.08rem;font-weight:700;color:#2dd4bf}
 .fcd-status span{position:absolute;left:0;right:0;opacity:0;
   animation:fcd-step 6.8s linear infinite}
 @keyframes fcd-step{0%{opacity:0;transform:translateY(4px)}
   4%{opacity:1;transform:none}22%{opacity:1}26%,100%{opacity:0}}
-.fcd-bar{height:6px;border-radius:99px;background:rgba(56,189,248,.2);overflow:hidden}
-.fcd-bar i{display:block;height:100%;width:38%;border-radius:99px;background:#38bdf8;
+.fcd-bar{height:6px;border-radius:99px;background:rgba(45,212,191,.2);overflow:hidden}
+.fcd-bar i{display:block;height:100%;width:38%;border-radius:99px;background:#2dd4bf;
   animation:fcd-slide 1.1s ease-in-out infinite alternate}
 @keyframes fcd-slide{from{transform:translateX(-30%)}to{transform:translateX(195%)}}
 @media (prefers-reduced-motion:reduce){.fcd-line,.fcd-bar i,.fcd-status span,.fcd-chip{animation:none}
@@ -363,12 +402,8 @@ def pick_image(key, label):
     return None, None
 
 
-st.title("Fake Currency Detection")
-st.caption("Upload a photo of a currency note. You get a clear Real/Fake answer "
-           "plus a picture showing which parts of the note the model focused on. "
-           "Blank margins are auto-cropped and portrait photos are rotated to "
-           "landscape; for best results keep the note upright and filling the "
-           "frame. Demo trained on a small learning dataset.")
+st.markdown("""<div class='fcd-hero'><span class='fcd-eyebrow'>CNN &middot; Explainable</span><h1>Fake Currency<br>Detection<span class='fcd-amber'>.</span></h1><p>Upload a note. Get a clear Real / Fake verdict &mdash; and see which parts of the note the model focused on.</p></div>""", unsafe_allow_html=True)
+st.caption("Tip: keep the note upright and filling the frame. Margins are auto-cropped; portrait photos are rotated. Demo trained on a small learning dataset.")
 
 mode = st.radio("How do you want to check the note?",
                 ["Check one side", "Check both sides (front + back)"],
