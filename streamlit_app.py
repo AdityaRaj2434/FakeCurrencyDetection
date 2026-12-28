@@ -75,7 +75,7 @@ div[data-baseweb='popover'] ul{background:#0d2b27;color:#eef6f3}
 .stApp [data-testid='stSelectbox'] input{color:#eef6f3!important}
 div[data-baseweb='popover']>div,div[data-baseweb='popover'] ul{background:#0c2a26!important;color:#eef6f3!important;border:1px solid rgba(255,255,255,.16);border-radius:14px}
 div[data-baseweb='popover'] li:hover{background:rgba(45,212,191,.16)!important}
-.stApp [data-testid='stSelectbox'] div[data-baseweb='select'] div{background:transparent!important}
+.stApp [data-testid='stSelectbox'] div[data-baseweb='select'],.stApp [data-testid='stSelectbox'] div[data-baseweb='select'] *{background-color:transparent!important}
 .stApp [data-testid='stSelectbox'] svg{fill:#99f6e4}
 .stApp :focus-visible{outline:2px solid rgba(45,212,191,.8);outline-offset:2px}
 @media(max-width:640px){.block-container{padding:1.7rem 1rem 3rem}.fcd-hero{padding:1.5rem 1.35rem}.stApp [data-testid='stRadio'],.stApp [data-testid='stFileUploader'],.stApp [data-testid='stSelectbox']{padding:.95rem 1rem}.stApp [data-testid='stRadio'] div[role='radiogroup'] label{width:100%}}
