@@ -68,6 +68,13 @@ div[data-baseweb='popover'] ul{background:#0d2b27;color:#eef6f3}
 .stApp [data-testid='stMarkdownContainer'] p{line-height:1.7}
 .stApp [data-testid='stCaptionContainer'],.stApp [data-testid='stCaptionContainer'] p{color:rgba(238,246,243,.64);line-height:1.65}
 .stApp hr{border-color:rgba(255,255,255,.14)}
+.stApp [data-testid='stElementContainer']:has(>[data-testid='stRadio']){width:100%}
+.stApp [data-testid='stRadio']{width:100%;box-sizing:border-box}
+.stApp [data-testid='stRadio'] label{flex:0 1 auto}
+.stApp [data-testid='stSelectbox'] div[data-baseweb='select']>div{background:rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.2)!important}
+.stApp [data-testid='stSelectbox'] input{color:#eef6f3!important}
+div[data-baseweb='popover']>div,div[data-baseweb='popover'] ul{background:#0c2a26!important;color:#eef6f3!important;border:1px solid rgba(255,255,255,.16);border-radius:14px}
+div[data-baseweb='popover'] li:hover{background:rgba(45,212,191,.16)!important}
 .stApp :focus-visible{outline:2px solid rgba(45,212,191,.8);outline-offset:2px}
 @media(max-width:640px){.block-container{padding:1.7rem 1rem 3rem}.fcd-hero{padding:1.5rem 1.35rem}.stApp [data-testid='stRadio'],.stApp [data-testid='stFileUploader'],.stApp [data-testid='stSelectbox']{padding:.95rem 1rem}.stApp [data-testid='stRadio'] label{width:100%}}
 </style>
