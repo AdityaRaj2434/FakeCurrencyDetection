@@ -52,8 +52,8 @@ GLASS_CSS = """
 .stApp [data-testid='stRadio'],.stApp [data-testid='stFileUploader'],.stApp [data-testid='stSelectbox']{padding:1.15rem 1.3rem}
 .stApp [data-testid='stWidgetLabel'] p{color:#eef6f3;font-weight:600;font-size:.98rem}
 .stApp [data-testid='stRadio'] div[role='radiogroup']{gap:.65rem;flex-wrap:wrap}
-.stApp [data-testid='stRadio'] label{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:.55rem 1rem;cursor:pointer;transition:background .18s,border-color .18s}
-.stApp [data-testid='stRadio'] label:has(input:checked){background:rgba(45,212,191,.18);border-color:rgba(45,212,191,.6)}
+.stApp [data-testid='stRadio'] div[role='radiogroup'] label{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:.55rem 1rem;cursor:pointer;transition:background .18s,border-color .18s}
+.stApp [data-testid='stRadio'] div[role='radiogroup'] label:has(input:checked){background:rgba(45,212,191,.18);border-color:rgba(45,212,191,.6)}
 .stApp section[data-testid='stFileUploaderDropzone']{background:rgba(255,255,255,.04);border:1px dashed rgba(255,255,255,.3);border-radius:16px;padding:1rem}
 .stApp section[data-testid='stFileUploaderDropzone'] button{background:rgba(45,212,191,.16);border:1px solid rgba(45,212,191,.5);color:#eafffa;border-radius:999px;font-weight:600}
 .stApp section[data-testid='stFileUploaderDropzone'] button:hover{background:rgba(45,212,191,.28);color:#fff}
@@ -70,13 +70,15 @@ div[data-baseweb='popover'] ul{background:#0d2b27;color:#eef6f3}
 .stApp hr{border-color:rgba(255,255,255,.14)}
 .stApp [data-testid='stElementContainer']:has(>[data-testid='stRadio']){width:100%}
 .stApp [data-testid='stRadio']{width:100%;box-sizing:border-box}
-.stApp [data-testid='stRadio'] label{flex:0 1 auto}
+.stApp [data-testid='stRadio'] div[role='radiogroup'] label{flex:0 1 auto}
 .stApp [data-testid='stSelectbox'] div[data-baseweb='select']>div{background:rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.2)!important}
 .stApp [data-testid='stSelectbox'] input{color:#eef6f3!important}
 div[data-baseweb='popover']>div,div[data-baseweb='popover'] ul{background:#0c2a26!important;color:#eef6f3!important;border:1px solid rgba(255,255,255,.16);border-radius:14px}
 div[data-baseweb='popover'] li:hover{background:rgba(45,212,191,.16)!important}
+.stApp [data-testid='stSelectbox'] div[data-baseweb='select'] div{background:transparent!important}
+.stApp [data-testid='stSelectbox'] svg{fill:#99f6e4}
 .stApp :focus-visible{outline:2px solid rgba(45,212,191,.8);outline-offset:2px}
-@media(max-width:640px){.block-container{padding:1.7rem 1rem 3rem}.fcd-hero{padding:1.5rem 1.35rem}.stApp [data-testid='stRadio'],.stApp [data-testid='stFileUploader'],.stApp [data-testid='stSelectbox']{padding:.95rem 1rem}.stApp [data-testid='stRadio'] label{width:100%}}
+@media(max-width:640px){.block-container{padding:1.7rem 1rem 3rem}.fcd-hero{padding:1.5rem 1.35rem}.stApp [data-testid='stRadio'],.stApp [data-testid='stFileUploader'],.stApp [data-testid='stSelectbox']{padding:.95rem 1rem}.stApp [data-testid='stRadio'] div[role='radiogroup'] label{width:100%}}
 </style>
 """
 st.markdown(GLASS_CSS, unsafe_allow_html=True)
